@@ -51,12 +51,17 @@ spec:
           # dns application's DNSZones live, using the in-cluster config.
           # Both servers bind the wildcard address, which Go serves on IPv6
           # and IPv4. Health and readiness live on the metrics port.
+          # The webhook API listens on 8080 and is the only declared port:
+          # Ankra sets every declared containerPort and Service targetPort to
+          # the application's target_port (8080), so a second declared port
+          # becomes a duplicate 8080 entry and the apply is refused. Metrics
+          # and health move to 8081, which the probes name by number.
           args:
             - --owner-id=ankra-playground
             - --namespace=datum
-            - --port=8888
+            - --port=8080
             - --bind-address=0.0.0.0
-            - --metrics-port=8080
+            - --metrics-port=8081
             - --log-level=info
           securityContext:
             readOnlyRootFilesystem: true
@@ -68,9 +73,6 @@ spec:
                 - ALL
           ports:
             - name: http
-              containerPort: 8888
-              protocol: TCP
-            - name: metrics
               containerPort: 8080
               protocol: TCP
           env:
@@ -82,14 +84,14 @@ spec:
           startupProbe:
             httpGet:
               path: /healthz
-              port: metrics
+              port: 8081
             failureThreshold: 30
             periodSeconds: 2
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /healthz
-              port: metrics
+              port: 8081
             failureThreshold: 5
             periodSeconds: 10
             timeoutSeconds: 3
@@ -100,7 +102,7 @@ spec:
           readinessProbe:
             httpGet:
               path: /healthz
-              port: metrics
+              port: 8081
             periodSeconds: 5
             timeoutSeconds: 3
           resources:
