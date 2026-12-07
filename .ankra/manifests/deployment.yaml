@@ -4,7 +4,9 @@ metadata:
   name: external-dns-webhook
   labels:
     app.kubernetes.io/name: external-dns-webhook
-automountServiceAccountToken: false
+# The webhook reads DNSZone and writes DNSRecordSet objects through the
+# Kubernetes API with this account's token (bound in rbac.yaml).
+automountServiceAccountToken: true
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -31,7 +33,7 @@ spec:
         app.kubernetes.io/name: external-dns-webhook
     spec:
       serviceAccountName: external-dns-webhook
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -44,6 +46,18 @@ spec:
         - name: external-dns-webhook
           image: registry.ankra.cloud/org-ebd4ef7e-c8d3-408e-b539-7a6443df77a0/external-dns-webhook:${{ ankra.image_tag }}
           imagePullPolicy: IfNotPresent
+          # --owner-id is required: it labels the DNSRecordSets this instance
+          # owns. Zones are discovered in the datum namespace only, where the
+          # dns application's DNSZones live, using the in-cluster config.
+          # Both servers bind the wildcard address, which Go serves on IPv6
+          # and IPv4. Health and readiness live on the metrics port.
+          args:
+            - --owner-id=ankra-playground
+            - --namespace=datum
+            - --port=8888
+            - --bind-address=0.0.0.0
+            - --metrics-port=8080
+            - --log-level=info
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
@@ -56,6 +70,9 @@ spec:
             - name: http
               containerPort: 8888
               protocol: TCP
+            - name: metrics
+              containerPort: 8080
+              protocol: TCP
           env:
             - name: ANKRA_RELEASE
               value: "${{ ankra.image_tag }}"
@@ -65,20 +82,25 @@ spec:
           startupProbe:
             httpGet:
               path: /healthz
-              port: http
-            failureThreshold: 150
+              port: metrics
+            failureThreshold: 30
             periodSeconds: 2
             timeoutSeconds: 3
           livenessProbe:
-            tcpSocket:
-              port: http
+            httpGet:
+              path: /healthz
+              port: metrics
             failureThreshold: 5
             periodSeconds: 10
             timeoutSeconds: 3
+          # /readyz turns false 30 s after start while no DNSZone exists in
+          # the watched namespace, which on a fresh playground keeps the pod
+          # out of the Service until one is created. /healthz reports that the
+          # servers are up.
           readinessProbe:
             httpGet:
               path: /healthz
-              port: http
+              port: metrics
             periodSeconds: 5
             timeoutSeconds: 3
           resources:

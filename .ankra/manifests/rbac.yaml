@@ -1,0 +1,47 @@
+# The webhook discovers DNSZone objects and writes DNSRecordSet objects through
+# the Kubernetes API (config/base/rbac.yaml). It lists DNSRecordSets across all
+# namespaces by its owner label, so the record permissions are cluster-wide.
+# With --namespace set it never lists namespaces, so that rule from
+# config/base/rbac.yaml is left out.
+# The DNSZone and DNSRecordSet CRDs are installed by the dns application.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: datum-external-dns-webhook
+  labels:
+    app.kubernetes.io/name: external-dns-webhook
+rules:
+  - apiGroups:
+      - dns.networking.miloapis.com
+    resources:
+      - dnszones
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - dns.networking.miloapis.com
+    resources:
+      - dnsrecordsets
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: datum-external-dns-webhook
+  labels:
+    app.kubernetes.io/name: external-dns-webhook
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: datum-external-dns-webhook
+subjects:
+  - kind: ServiceAccount
+    name: external-dns-webhook
+    namespace: datum
